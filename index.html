@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="ja" class="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Markdown スクラッチパッド</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: { extend: {} }
+  }
+</script>
+<style>
+  html, body { height: 100%; margin: 0; }
+  #app { height: 100vh; display: flex; flex-direction: column; }
+  #main { flex: 1; display: flex; min-height: 0; }
+  #sidebar { width: 220px; min-width: 180px; flex-shrink: 0; display: flex; flex-direction: column; overflow: hidden; }
+  #editor-pane, #preview-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #editor { flex: 1; resize: none; outline: none; font-family: 'Consolas', 'Menlo', monospace; font-size: 14px; line-height: 1.6; }
+  #preview-content { flex: 1; overflow-y: auto; }
+  #note-list { flex: 1; overflow-y: auto; }
+  .note-item { cursor: pointer; padding: 8px 10px; border-bottom: 1px solid; }
+  .note-item.active { font-weight: 600; }
+
+  /* Preview styles */
+  .md-preview h1 { font-size: 1.75em; font-weight: bold; margin: 0.5em 0 0.3em; border-bottom: 2px solid #e5e7eb; padding-bottom: 4px; }
+  .md-preview h2 { font-size: 1.4em; font-weight: bold; margin: 0.5em 0 0.3em; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px; }
+  .md-preview h3 { font-size: 1.15em; font-weight: bold; margin: 0.5em 0 0.3em; }
+  .md-preview h4 { font-size: 1em; font-weight: bold; margin: 0.4em 0 0.2em; }
+  .md-preview p { margin: 0.4em 0; }
+  .md-preview ul { list-style: disc; padding-left: 1.5em; margin: 0.3em 0; }
+  .md-preview ol { list-style: decimal; padding-left: 1.5em; margin: 0.3em 0; }
+  .md-preview li { margin: 0.1em 0; }
+  .md-preview blockquote { border-left: 4px solid #9ca3af; padding-left: 1em; color: #6b7280; margin: 0.4em 0; font-style: italic; }
+  .md-preview code { font-family: 'Consolas', 'Menlo', monospace; background: #f3f4f6; border-radius: 3px; padding: 1px 4px; font-size: 0.9em; }
+  .md-preview pre { background: #1f2937; color: #e5e7eb; border-radius: 6px; padding: 12px; overflow-x: auto; margin: 0.5em 0; }
+  .md-preview pre code { background: none; padding: 0; font-size: 0.85em; }
+  .md-preview hr { border: none; border-top: 2px solid #e5e7eb; margin: 1em 0; }
+  .md-preview a { color: #3b82f6; text-decoration: underline; }
+  .dark .md-preview h1 { border-color: #374151; }
+  .dark .md-preview h2 { border-color: #374151; }
+  .dark .md-preview blockquote { border-color: #4b5563; color: #9ca3af; }
+  .dark .md-preview code { background: #374151; }
+  .dark .md-preview hr { border-color: #374151; }
+  .dark .md-preview a { color: #60a5fa; }
+
+  /* Search highlight */
+  mark { background: #fde68a; color: #1f2937; border-radius: 2px; padding: 0 2px; }
+</style>
+</head>
+<body class="bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 transition-colors duration-200">
+<div id="app">
+  <!-- Header -->
+  <header class="flex items-center justify-between px-4 py-2 bg-gray-100 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
+    <div class="flex items-center gap-2">
+      <span class="text-lg font-bold tracking-tight">📝 Markdown スクラッチパッド</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <input id="search-input" type="text" placeholder="🔍 全文検索..."
+        class="text-sm px-3 py-1 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400 w-48"
+        oninput="onSearch(this.value)">
+      <button onclick="toggleTheme()"
+        class="px-3 py-1 text-sm rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600">
+        <span id="theme-icon">🌙</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="main">
+    <!-- Sidebar -->
+    <div id="sidebar" class="bg-gray-50 dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700">
+      <div class="flex items-center gap-1 p-2 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
+        <button onclick="createNote()" title="新規ノート"
+          class="flex-1 text-sm px-2 py-1 bg-blue-500 hover:bg-blue-600 text-white rounded font-medium">
+          ＋ 新規
+        </button>
+        <button onclick="duplicateNote()" title="複製"
+          class="text-sm px-2 py-1 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 rounded">
+          ⧉
+        </button>
+        <button onclick="deleteNote()" title="削除"
+          class="text-sm px-2 py-1 bg-red-500 hover:bg-red-600 text-white rounded">
+          🗑
+        </button>
+      </div>
+      <div class="p-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
+        <span id="note-count">0</span>/50 ノート
+      </div>
+      <div id="note-list" class="divide-y divide-gray-200 dark:divide-gray-700"></div>
+    </div>
+
+    <!-- Editor -->
+    <div id="editor-pane" class="border-r border-gray-200 dark:border-gray-700">
+      <div class="flex items-center justify-between px-3 py-1.5 bg-gray-100 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
+        <span class="text-xs text-gray-500 dark:text-gray-400 font-medium">EDITOR</span>
+        <div class="flex items-center gap-2">
+          <span id="save-status" class="text-xs text-gray-400 dark:text-gray-500">保存済み</span>
+          <button onclick="exportNote()"
+            class="text-xs px-2 py-0.5 bg-green-500 hover:bg-green-600 text-white rounded">
+            エクスポート
+          </button>
+        </div>
+      </div>
+      <textarea id="editor"
+        class="w-full h-full p-4 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-600"
+        placeholder="# ノートタイトル&#10;&#10;ここに Markdown を入力..."
+        oninput="onEditorInput(this.value)"
+        spellcheck="false"></textarea>
+    </div>
+
+    <!-- Preview -->
+    <div id="preview-pane">
+      <div class="px-3 py-1.5 bg-gray-100 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
+        <span class="text-xs text-gray-500 dark:text-gray-400 font-medium">PREVIEW</span>
+      </div>
+      <div id="preview-content" class="p-4">
+        <div id="preview-body" class="md-preview text-sm leading-relaxed"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Export Modal -->
+<div id="export-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+  <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl p-6 w-96 max-w-full mx-4">
+    <h3 class="text-lg font-bold mb-4">エクスポート</h3>
+    <div class="flex gap-3">
+      <button onclick="copyToClipboard()"
+        class="flex-1 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded font-medium text-sm">
+        クリップボードにコピー
+      </button>
+      <button onclick="downloadMd()"
+        class="flex-1 py-2 bg-green-500 hover:bg-green-600 text-white rounded font-medium text-sm">
+        .md ダウンロード
+      </button>
+    </div>
+    <button onclick="closeExportModal()"
+      class="mt-3 w-full py-2 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 rounded text-sm">
+      キャンセル
+    </button>
+  </div>
+</div>
+
+<script>
+// ─── Constants ────────────────────────────────────────────────
+const PREFIX = 'md-scratchpad:';
+const NOTES_INDEX_KEY = PREFIX + 'index';
+const MAX_NOTES = 50;
+
+// ─── State ────────────────────────────────────────────────────
+let notes = {};       // { id: { id, content, updatedAt } }
+let noteOrder = [];   // [id, ...]
+let currentId = null;
+let saveTimer = null;
+let searchQuery = '';
+
+// ─── Init ─────────────────────────────────────────────────────
+function init() {
+  loadFromStorage();
+  if (noteOrder.length === 0) {
+    createNote(true);
+  } else {
+    selectNote(noteOrder[0]);
+  }
+  updateThemeIcon();
+}
+
+// ─── Storage ──────────────────────────────────────────────────
+function loadFromStorage() {
+  try {
+    const raw = localStorage.getItem(NOTES_INDEX_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      notes = data.notes || {};
+      noteOrder = data.order || [];
+      // Validate
+      noteOrder = noteOrder.filter(id => notes[id]);
+    }
+  } catch (e) {
+    notes = {};
+    noteOrder = [];
+  }
+}
+
+function saveToStorage() {
+  try {
+    localStorage.setItem(NOTES_INDEX_KEY, JSON.stringify({ notes, order: noteOrder }));
+  } catch (e) {
+    console.error('LocalStorage save failed:', e);
+  }
+}
+
+// ─── Note CRUD ────────────────────────────────────────────────
+function generateId() {
+  return 'n' + Date.now() + Math.random().toString(36).slice(2, 7);
+}
+
+function createNote(silent = false) {
+  if (noteOrder.length >= MAX_NOTES) {
+    if (!silent) alert('ノート上限（50件）に達しています。');
+    return;
+  }
+  const id = generateId();
+  const defaultContent = '# 新しいノート\n\n';
+  notes[id] = { id, content: defaultContent, updatedAt: Date.now() };
+  noteOrder.unshift(id);
+  saveToStorage();
+  renderNoteList();
+  selectNote(id);
+}
+
+function deleteNote() {
+  if (!currentId) return;
+  if (noteOrder.length <= 1) {
+    alert('最後のノートは削除できません。');
+    return;
+  }
+  if (!confirm('このノートを削除しますか？')) return;
+  const idx = noteOrder.indexOf(currentId);
+  delete notes[currentId];
+  noteOrder.splice(idx, 1);
+  saveToStorage();
+  renderNoteList();
+  const nextId = noteOrder[Math.max(0, idx - 1)];
+  selectNote(nextId);
+}
+
+function duplicateNote() {
+  if (!currentId) return;
+  if (noteOrder.length >= MAX_NOTES) {
+    alert('ノート上限（50件）に達しています。');
+    return;
+  }
+  const src = notes[currentId];
+  const id = generateId();
+  notes[id] = { id, content: src.content, updatedAt: Date.now() };
+  const idx = noteOrder.indexOf(currentId);
+  noteOrder.splice(idx + 1, 0, id);
+  saveToStorage();
+  renderNoteList();
+  selectNote(id);
+}
+
+function selectNote(id) {
+  if (!notes[id]) return;
+  currentId = id;
+  document.getElementById('editor').value = notes[id].content;
+  renderPreview(notes[id].content);
+  renderNoteList();
+  document.getElementById('save-status').textContent = '保存済み';
+}
+
+// ─── Editor ───────────────────────────────────────────────────
+function onEditorInput(value) {
+  if (!currentId) return;
+  notes[currentId].content = value;
+  notes[currentId].updatedAt = Date.now();
+  renderPreview(value);
+  document.getElementById('save-status').textContent = '未保存...';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveToStorage();
+    renderNoteList();
+    document.getElementById('save-status').textContent = '保存済み';
+  }, 1000);
+}
+
+// ─── Markdown Renderer ────────────────────────────────────────
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderMarkdown(raw) {
+  // Process line by line for block elements, inline for others
+  const lines = raw.split('\n');
+  const result = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Fenced code block
+    if (line.match(/^```(\w*)/)) {
+      const lang = (line.match(/^```(\w*)/) || [])[1] || '';
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !lines[i].match(/^```/)) {
+        codeLines.push(escapeHtml(lines[i]));
+        i++;
+      }
+      result.push(`<pre><code class="language-${escapeHtml(lang)}">${codeLines.join('\n')}</code></pre>`);
+      i++;
+      continue;
+    }
+
+    // Horizontal rule
+    if (line.match(/^(---|\*\*\*|___)\s*$/)) {
+      result.push('<hr>');
+      i++;
+      continue;
+    }
+
+    // Headings
+    const h = line.match(/^(#{1,6})\s+(.+)/);
+    if (h) {
+      const level = h[1].length;
+      result.push(`<h${level}>${inlineMarkdown(h[2])}</h${level}>`);
+      i++;
+      continue;
+    }
+
+    // Blockquote
+    if (line.match(/^>\s*/)) {
+      const bqLines = [];
+      while (i < lines.length && lines[i].match(/^>\s*/)) {
+        bqLines.push(lines[i].replace(/^>\s*/, ''));
+        i++;
+      }
+      result.push(`<blockquote>${inlineMarkdown(bqLines.join('\n'))}</blockquote>`);
+      continue;
+    }
+
+    // Unordered list
+    if (line.match(/^[\-\*\+]\s+/)) {
+      const items = [];
+      while (i < lines.length && lines[i].match(/^[\-\*\+]\s+/)) {
+        items.push(`<li>${inlineMarkdown(lines[i].replace(/^[\-\*\+]\s+/, ''))}</li>`);
+        i++;
+      }
+      result.push(`<ul>${items.join('')}</ul>`);
+      continue;
+    }
+
+    // Ordered list
+    if (line.match(/^\d+\.\s+/)) {
+      const items = [];
+      while (i < lines.length && lines[i].match(/^\d+\.\s+/)) {
+        items.push(`<li>${inlineMarkdown(lines[i].replace(/^\d+\.\s+/, ''))}</li>`);
+        i++;
+      }
+      result.push(`<ol>${items.join('')}</ol>`);
+      continue;
+    }
+
+    // Empty line
+    if (line.trim() === '') {
+      result.push('');
+      i++;
+      continue;
+    }
+
+    // Paragraph
+    const paraLines = [];
+    while (i < lines.length && lines[i].trim() !== '' && !lines[i].match(/^(#{1,6}\s|>\s|[\-\*\+]\s|\d+\.\s|```|---|\*\*\*|___)/)) {
+      paraLines.push(lines[i]);
+      i++;
+    }
+    if (paraLines.length > 0) {
+      result.push(`<p>${inlineMarkdown(paraLines.join(' '))}</p>`);
+    } else {
+      i++;
+    }
+  }
+
+  return result.join('\n');
+}
+
+function inlineMarkdown(str) {
+  let s = escapeHtml(str);
+
+  // Inline code (must come before bold/italic)
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+  // Bold + Italic
+  s = s.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+  s = s.replace(/___(.+?)___/g, '<strong><em>$1</em></strong>');
+
+  // Bold
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/__(.+?)__/g, '<strong>$1</strong>');
+
+  // Italic
+  s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  s = s.replace(/_([^_]+)_/g, '<em>$1</em>');
+
+  // Strikethrough
+  s = s.replace(/~~(.+?)~~/g, '<del>$1</del>');
+
+  // Links [text](url)
+  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, url) => {
+    const safeUrl = url.replace(/javascript:/gi, '');
+    return `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  });
+
+  // Images ![alt](url)
+  s = s.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => {
+    const safeUrl = url.replace(/javascript:/gi, '');
+    return `<img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(alt)}" style="max-width:100%">`;
+  });
+
+  // Line break (two spaces at end)
+  s = s.replace(/  $/g, '<br>');
+
+  return s;
+}
+
+function renderPreview(content) {
+  const html = renderMarkdown(content);
+  document.getElementById('preview-body').innerHTML = html;
+}
+
+// ─── Note List Rendering ──────────────────────────────────────
+function extractTitle(content) {
+  const firstLine = content.split('\n')[0] || '';
+  return firstLine.replace(/^#+\s*/, '').trim() || '（無題）';
+}
+
+function highlightText(text, query) {
+  if (!query) return escapeHtml(text);
+  const escaped = escapeHtml(text);
+  const escapedQ = escapeHtml(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return escaped.replace(new RegExp(escapedQ, 'gi'), m => `<mark>${m}</mark>`);
+}
+
+function renderNoteList() {
+  const list = document.getElementById('note-list');
+  const q = searchQuery.toLowerCase();
+
+  let visible = noteOrder;
+  if (q) {
+    visible = noteOrder.filter(id => {
+      const n = notes[id];
+      return n.content.toLowerCase().includes(q);
+    });
+  }
+
+  list.innerHTML = '';
+  visible.forEach(id => {
+    const n = notes[id];
+    const title = extractTitle(n.content);
+    const isActive = id === currentId;
+    const el = document.createElement('div');
+    el.className = `note-item border-gray-200 dark:border-gray-700 ${
+      isActive
+        ? 'active bg-blue-100 dark:bg-blue-900 text-blue-900 dark:text-blue-100'
+        : 'hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200'
+    }`;
+    el.innerHTML = `<div class="text-sm truncate">${highlightText(title, searchQuery)}</div>
+      <div class="text-xs text-gray-400 dark:text-gray-500 mt-0.5">${formatDate(n.updatedAt)}</div>`;
+    el.onclick = () => selectNote(id);
+    list.appendChild(el);
+  });
+
+  document.getElementById('note-count').textContent = noteOrder.length;
+}
+
+function formatDate(ts) {
+  const d = new Date(ts);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${mm}/${dd} ${hh}:${mi}`;
+}
+
+// ─── Search ───────────────────────────────────────────────────
+function onSearch(value) {
+  searchQuery = value.trim();
+  renderNoteList();
+}
+
+// ─── Export ───────────────────────────────────────────────────
+function exportNote() {
+  document.getElementById('export-modal').classList.remove('hidden');
+}
+
+function closeExportModal() {
+  document.getElementById('export-modal').classList.add('hidden');
+}
+
+function copyToClipboard() {
+  if (!currentId) return;
+  navigator.clipboard.writeText(notes[currentId].content).then(() => {
+    closeExportModal();
+    showToast('クリップボードにコピーしました');
+  }).catch(() => {
+    // Fallback
+    const ta = document.createElement('textarea');
+    ta.value = notes[currentId].content;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    closeExportModal();
+    showToast('クリップボードにコピーしました');
+  });
+}
+
+function downloadMd() {
+  if (!currentId) return;
+  const content = notes[currentId].content;
+  const title = extractTitle(content).replace(/[/\\?%*:|"<>]/g, '-');
+  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${title}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+  closeExportModal();
+}
+
+// ─── Theme ────────────────────────────────────────────────────
+function toggleTheme() {
+  const html = document.documentElement;
+  if (html.classList.contains('dark')) {
+    html.classList.remove('dark');
+    html.classList.add('light');
+    localStorage.setItem(PREFIX + 'theme', 'light');
+  } else {
+    html.classList.remove('light');
+    html.classList.add('dark');
+    localStorage.setItem(PREFIX + 'theme', 'dark');
+  }
+  updateThemeIcon();
+}
+
+function updateThemeIcon() {
+  const isDark = document.documentElement.classList.contains('dark');
+  document.getElementById('theme-icon').textContent = isDark ? '☀️' : '🌙';
+}
+
+// ─── Toast ────────────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.createElement('div');
+  t.textContent = msg;
+  t.className = 'fixed bottom-6 left-1/2 -translate-x-1/2 bg-gray-800 text-white text-sm px-4 py-2 rounded-lg shadow-lg z-50 transition-opacity';
+  document.body.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, 2000);
+}
+
+// ─── Keyboard Shortcuts ───────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'n') { e.preventDefault(); createNote(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'e') { e.preventDefault(); exportNote(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'f') { e.preventDefault(); document.getElementById('search-input').focus(); }
+});
+
+// ─── Theme Restore ────────────────────────────────────────────
+(function() {
+  const saved = localStorage.getItem(PREFIX + 'theme');
+  if (saved === 'dark') {
+    document.documentElement.classList.add('dark');
+    document.documentElement.classList.remove('light');
+  }
+})();
+
+// ─── Start ────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>
